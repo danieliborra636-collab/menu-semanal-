@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Menú de la familia</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eaf1ed;--card:#fff;--ink:#1d2b27;--mut:#62736d;--line:#d3e0d9;--acc:#e3a72f;--del:#c2452d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Bricolage Grotesque',system-ui,sans-serif;padding:16px;max-width:760px;margin-inline:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 16px}
+h1{font-size:1.5rem;font-weight:800;margin:0}
+.sub{color:var(--mut);font-size:.9rem}
+.nav{display:flex;gap:6px}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:10px 14px;min-height:44px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.day{background:var(--card);border-radius:14px;padding:14px 16px;margin-bottom:12px;border:1px solid var(--line)}
+.day.hoy{border:2px solid var(--acc)}
+.day h2{font-size:1.1rem;margin:0 0 8px;text-transform:capitalize}
+.meal{display:grid;grid-template-columns:90px 1fr;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.meal b{font-weight:600;color:var(--mut);padding-top:10px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0}
+.item button{border:none;background:none;color:var(--del);padding:8px 12px;min-height:40px}
+form{display:flex;gap:6px;margin-top:4px}
+input{flex:1;min-width:0;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+form button{background:var(--ink);color:#fff;border:none}
+#msg{color:var(--del);font-size:.9rem;min-height:1.2em}
+@media(max-width:480px){.meal{grid-template-columns:1fr}.meal b{padding-top:0}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Menú de la familia</h1><div class="sub" id="rango"></div></div>
+  <div class="nav">
+    <button id="prev" aria-label="Semana anterior">‹</button>
+    <button id="hoy">Hoy</button>
+    <button id="next" aria-label="Semana siguiente">›</button>
+  </div>
+</header>
+<div id="msg" role="status"></div>
+<main id="semana"></main>
+
+<script>
+const API = 'https://lqllvpfunyvgcvngawsw.supabase.co/rest/v1/menu';
+const KEY = 'sb_publishable_WmlwtSzvlmq9_OnvNYbJIQ_aPi_dhf3';
+const H = { apikey: KEY, 'Content-Type': 'application/json' };
+const COMIDAS = ['desayuno', 'comida', 'cena'];
+
+const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function lunes(d){ const x = new Date(d); x.setHours(0,0,0,0); x.setDate(x.getDate() - ((x.getDay()+6)%7)); return x; }
+let inicio = lunes(new Date());
+let datos = [];
+
+const $ = id => document.getElementById(id);
+const msg = t => $('msg').textContent = t || '';
+
+async function cargar(){
+  const fin = new Date(inicio); fin.setDate(fin.getDate()+6);
+  $('rango').textContent = `${inicio.toLocaleDateString('es-ES',{day:'numeric',month:'long'})} – ${fin.toLocaleDateString('es-ES',{day:'numeric',month:'long'})}`;
+  try{
+    const r = await fetch(`${API}?fecha=gte.${iso(inicio)}&fecha=lte.${iso(fin)}&order=created_at`, { headers: H });
+    if(!r.ok) throw new Error(await r.text());
+    datos = await r.json(); msg();
+  }catch(e){ msg('No se pudo cargar el menú. Revisa la conexión y la política de la tabla.'); datos = []; }
+  pintar();
+}
+
+function pintar(){
+  const cont = $('semana'); cont.innerHTML = '';
+  for(let i=0;i<7;i++){
+    const d = new Date(inicio); d.setDate(d.getDate()+i);
+    const f = iso(d);
+    const dia = document.createElement('section');
+    dia.className = 'day' + (f === iso(new Date()) ? ' hoy' : '');
+    dia.innerHTML = `<h2>${d.toLocaleDateString('es-ES',{weekday:'long',day:'numeric'})}</h2>`;
+    COMIDAS.forEach(c => {
+      const fila = document.createElement('div'); fila.className = 'meal';
+      fila.innerHTML = `<b>${c[0].toUpperCase()+c.slice(1)}</b><div></div>`;
+      const col = fila.lastChild;
+      datos.filter(x => x.fecha === f && x.comida === c).forEach(x => {
+        const it = document.createElement('div'); it.className = 'item';
+        const s = document.createElement('span'); s.textContent = x.plato;
+        const b = document.createElement('button'); b.textContent = 'Borrar'; b.setAttribute('aria-label','Borrar '+x.plato);
+        b.onclick = () => borrar(x.id);
+        it.append(s,b); col.append(it);
+      });
+      const form = document.createElement('form');
+      form.innerHTML = `<input placeholder="Añadir plato" aria-label="Añadir plato a ${c}" required><button>Añadir</button>`;
+      form.onsubmit = e => { e.preventDefault(); const inp = form.querySelector('input'); anadir(f,c,inp.value.trim()); };
+      col.append(form);
+      dia.append(fila);
+    });
+    cont.append(dia);
+  }
+}
+
+async function anadir(fecha, comida, plato){
+  if(!plato) return;
+  try{
+    const r = await fetch(API, { method:'POST', headers:{...H, Prefer:'return=representation'}, body: JSON.stringify({fecha, comida, plato}) });
+    if(!r.ok) throw new Error();
+    datos.push((await r.json())[0]); msg(); pintar();
+  }catch(e){ msg('No se pudo guardar el plato. Inténtalo de nuevo.'); }
+}
+
+async function borrar(id){
+  try{
+    const r = await fetch(`${API}?id=eq.${id}`, { method:'DELETE', headers:H });
+    if(!r.ok) throw new Error();
+    datos = datos.filter(x => x.id !== id); msg(); pintar();
+  }catch(e){ msg('No se pudo borrar el plato. Inténtalo de nuevo.'); }
+}
+
+$('prev').onclick = () => { inicio.setDate(inicio.getDate()-7); cargar(); };
+$('next').onclick = () => { inicio.setDate(inicio.getDate()+7); cargar(); };
+$('hoy').onclick = () => { inicio = lunes(new Date()); cargar(); };
+cargar();
+</script>
+</body>
+</html>
